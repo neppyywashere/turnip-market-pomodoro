@@ -159,10 +159,10 @@ function AnimatedSprite({ children, spriteKey }: { children: React.ReactNode; sp
 
 export default function FarmView({ stage, isHarvestReady, onHarvest, groundColor }: FarmViewProps) {
   return (
-    <div className="relative flex flex-col items-center justify-center py-4">
+    <div className="relative flex flex-col items-center justify-center py-2">
       {/* Ground/field area */}
       <div
-        className="relative flex items-end justify-center w-64 h-48 md:w-80 md:h-56 lg:w-96 lg:h-64 rounded-2xl overflow-hidden"
+        className="relative flex items-end justify-center w-64 h-48 md:w-80 md:h-56 lg:w-80 lg:h-52 rounded-2xl overflow-hidden"
         style={{
           background: `linear-gradient(180deg, transparent 0%, ${groundColor}33 60%, ${groundColor}66 100%)`,
         }}

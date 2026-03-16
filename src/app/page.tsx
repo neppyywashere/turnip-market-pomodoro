@@ -311,7 +311,7 @@ export default function Home() {
 
   return (
     <div
-      className="min-h-screen relative overflow-hidden transition-all duration-1000 flex flex-col"
+      className="min-h-screen lg:h-screen relative overflow-hidden transition-all duration-1000 flex flex-col"
       style={{ background: theme.bgGradient, color: theme.textColor }}
     >
       {/* Decorative clouds */}
@@ -360,7 +360,7 @@ export default function Home() {
         gap-6 px-4 pb-6 pt-2 lg:px-8 lg:pt-0 lg:gap-8 max-w-7xl mx-auto w-full">
 
         {/* ── Left Panel: Timer + Farm + Toolbar ── */}
-        <div className="flex-1 flex flex-col items-center justify-center gap-4 lg:gap-6 lg:py-4">
+        <div className="flex-1 flex flex-col items-center justify-center gap-4 lg:gap-3 lg:py-2">
           {/* Timer display */}
           <TimerDisplay
             remainingSeconds={state.remainingSeconds}
