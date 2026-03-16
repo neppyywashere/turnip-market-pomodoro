@@ -22,7 +22,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${pixelFont.variable} antialiased`}>
+      <body className={pixelFont.variable}>
         {children}
       </body>
     </html>

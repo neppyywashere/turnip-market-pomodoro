@@ -1,15 +1,5 @@
 @import "tailwindcss";
 
-/* ─── Design Tokens ─────────────────────────────────────── */
-
-:root {
-  --font-pixel: "Press Start 2P", monospace;
-}
-
-@theme inline {
-  --font-pixel: var(--font-pixel);
-}
-
 /* ─── Base Styles ───────────────────────────────────────── */
 
 * {
