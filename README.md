@@ -116,4 +116,4 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ---
 
-Made with ☕ by [Tikoma](https://github.com/tikoma) · © 2026
+Made with ☕ by [Tikoma](https://github.com/neppyywashere) · © 2026
