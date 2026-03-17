@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Season } from '@/lib/seasons';
 import { getAllSeasons } from '@/lib/seasons';
@@ -20,6 +21,8 @@ interface SettingsPanelProps {
   onToggleSound: () => void;
   onToggleBgm: () => void;
   onSetSeason: (val: string | null) => void;
+  onExport: () => void;
+  onImport: (json: string) => boolean;
 }
 
 function Slider({
@@ -40,7 +43,7 @@ function Slider({
   onChange: (val: number) => void;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1">
       <div className="flex items-center justify-between">
         <span className="font-pixel text-[10px] opacity-70">{label}</span>
         <span className="font-pixel text-xs font-bold">{value}{unit}</span>
@@ -112,8 +115,34 @@ export default function SettingsPanel({
   onToggleSound,
   onToggleBgm,
   onSetSeason,
+  onExport,
+  onImport,
 }: SettingsPanelProps) {
   const seasons = getAllSeasons();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importStatus, setImportStatus] = useState<'idle' | 'success' | 'error'>('idle');
+
+  // Close on Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const json = ev.target?.result as string;
+      const ok = onImport(json);
+      setImportStatus(ok ? 'success' : 'error');
+      setTimeout(() => setImportStatus('idle'), 3000);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }
 
   return (
     <AnimatePresence>
@@ -132,6 +161,9 @@ export default function SettingsPanel({
 
           {/* Panel */}
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Settings"
             className="relative z-10 w-full max-w-sm bg-gradient-to-b from-stone-800 to-stone-900
               rounded-2xl border border-white/10 shadow-2xl overflow-hidden"
             initial={{ y: 100, opacity: 0 }}
@@ -140,12 +172,13 @@ export default function SettingsPanel({
             transition={{ type: 'spring', damping: 25 }}
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-white/10">
               <h3 className="font-pixel text-sm text-white flex items-center gap-1.5">
                 <GearIcon className="w-4 h-4" /> Settings
               </h3>
               <button
                 onClick={onClose}
+                aria-label="Close settings"
                 className="font-pixel text-xs text-white/50 hover:text-white/80 transition-colors px-1"
               >
                 <svg viewBox="0 0 12 12" className="w-3 h-3" aria-hidden="true">
@@ -156,9 +189,9 @@ export default function SettingsPanel({
             </div>
 
             {/* Content */}
-            <div className="px-5 py-4 space-y-5 text-white max-h-[60vh] overflow-y-auto">
+            <div className="px-5 py-3 space-y-3 text-white">
               {/* Timer durations */}
-              <div className="space-y-3">
+              <div className="space-y-2">
                 <p className="font-pixel text-[10px] text-amber-400 uppercase tracking-wider flex items-center gap-1">
                   <svg viewBox="0 0 16 16" className="w-3 h-3" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" /><line x1="8" y1="4" x2="8" y2="8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /><line x1="8" y1="8" x2="11" y2="10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
                   Timer
@@ -231,6 +264,61 @@ export default function SettingsPanel({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Data */}
+              <div className="space-y-2">
+                <p className="font-pixel text-[10px] text-amber-400 uppercase tracking-wider flex items-center gap-1">
+                  <svg viewBox="0 0 16 16" className="w-3 h-3" aria-hidden="true">
+                    <rect x="2" y="2" width="12" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                    <line x1="5" y1="6" x2="11" y2="6" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+                    <line x1="5" y1="9" x2="9" y2="9" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+                  </svg>
+                  Data
+                </p>
+
+                <div className="flex gap-2">
+                  <button
+                    onClick={onExport}
+                    aria-label="Export save data as JSON file"
+                    className="flex-1 py-2 rounded-lg font-pixel text-[9px] bg-white/10 text-white/70
+                      hover:bg-white/20 transition-colors border border-white/10"
+                  >
+                    📤 Export
+                  </button>
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Import save data from JSON file"
+                    className="flex-1 py-2 rounded-lg font-pixel text-[9px] bg-white/10 text-white/70
+                      hover:bg-white/20 transition-colors border border-white/10"
+                  >
+                    📥 Import
+                  </button>
+                </div>
+
+                {importStatus !== 'idle' && (
+                  <motion.p
+                    className={`font-pixel text-[8px] text-center py-1 rounded-lg ${
+                      importStatus === 'success'
+                        ? 'text-emerald-400 bg-emerald-500/10'
+                        : 'text-rose-400 bg-rose-500/10'
+                    }`}
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                  >
+                    {importStatus === 'success' ? '✓ Data imported successfully!' : '✗ Invalid file — import failed'}
+                  </motion.p>
+                )}
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json"
+                  className="hidden"
+                  aria-hidden="true"
+                  onChange={handleFileChange}
+                />
+
               </div>
             </div>
           </motion.div>

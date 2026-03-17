@@ -1,17 +1,20 @@
 'use client';
 
 import { motion, AnimatePresence } from 'framer-motion';
-import Image from 'next/image';
-import { CelebrationIcon, GoldCoinIcon, SparkleIcon, LeafIcon, TurnipReadyIcon } from '@/components/PixelIcons';
+import { CelebrationIcon, GoldCoinIcon, SparkleIcon, LeafIcon, TurnipReadyIcon, FireIcon, SunIcon } from '@/components/PixelIcons';
+import type { GoldBreakdown } from '@/lib/market';
 
 interface HarvestModalProps {
   isOpen: boolean;
   goldEarned: number;
   marketPrice: number;
+  breakdown: GoldBreakdown | null;
   onClose: () => void;
 }
 
-export default function HarvestModal({ isOpen, goldEarned, marketPrice, onClose }: HarvestModalProps) {
+export default function HarvestModal({ isOpen, goldEarned, marketPrice, breakdown, onClose }: HarvestModalProps) {
+  const hasBonus = breakdown && (breakdown.noPauseBonus || breakdown.streakDays > 0 || breakdown.seasonBonus);
+  const streakBonus = breakdown ? Math.min(breakdown.streakDays * 10, 50) : 0;
   return (
     <AnimatePresence>
       {isOpen && (
@@ -65,10 +68,46 @@ export default function HarvestModal({ isOpen, goldEarned, marketPrice, onClose 
                 </motion.div>
               </div>
 
-              {/* Gold earned */}
-              <div className="text-center space-y-1">
-                <p className="font-pixel text-xs text-amber-800/60">Today&apos;s Market Price</p>
-                <p className="font-pixel text-sm text-amber-700">{marketPrice}G per turnip</p>
+              {/* Market price + bonus breakdown */}
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center font-pixel text-xs text-amber-800/60 px-1">
+                  <span>Market Price</span>
+                  <span>{marketPrice}G</span>
+                </div>
+
+                {hasBonus && (
+                  <motion.div
+                    className="space-y-1"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    transition={{ delay: 0.2 }}
+                  >
+                    {breakdown!.noPauseBonus && (
+                      <div className="flex justify-between items-center font-pixel text-[10px] text-emerald-700 bg-emerald-100/60 rounded-lg px-2 py-1">
+                        <span className="flex items-center gap-1">
+                          <SparkleIcon className="w-3 h-3" /> No-pause bonus
+                        </span>
+                        <span>+20%</span>
+                      </div>
+                    )}
+                    {breakdown!.streakDays > 0 && (
+                      <div className="flex justify-between items-center font-pixel text-[10px] text-orange-700 bg-orange-100/60 rounded-lg px-2 py-1">
+                        <span className="flex items-center gap-1">
+                          <FireIcon className="w-3 h-3" /> Streak ×{breakdown!.streakDays}
+                        </span>
+                        <span>+{streakBonus}%</span>
+                      </div>
+                    )}
+                    {breakdown!.seasonBonus && (
+                      <div className="flex justify-between items-center font-pixel text-[10px] text-yellow-700 bg-yellow-100/60 rounded-lg px-2 py-1">
+                        <span className="flex items-center gap-1">
+                          <SunIcon className="w-3 h-3" /> Summer harvest
+                        </span>
+                        <span>+15%</span>
+                      </div>
+                    )}
+                  </motion.div>
+                )}
               </div>
 
               <div className="bg-gradient-to-r from-amber-200 to-yellow-200 rounded-xl px-4 py-3 text-center">

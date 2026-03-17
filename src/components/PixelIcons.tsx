@@ -315,6 +315,48 @@ export function HistoryIcon({ className = 'w-5 h-5' }: IconProps) {
   );
 }
 
+/** Palette — farm customization button */
+export function PaletteIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} aria-hidden="true">
+      <path d="M8 1.5C4.4 1.5 1.5 4.4 1.5 8c0 1.9.8 3.6 2.1 4.8.3.3.7.2.8-.2.3-1.2 1.2-2 2.3-2 2.1 0 3 2.7 5.2 1.9 1.7-.6 2.9-2.2 2.9-4.2 0-3.7-2.9-6.8-6.8-6.8z" fill="#FFF8E1" stroke="#BCAAA4" strokeWidth="0.6" />
+      <circle cx="5.5" cy="8.5" r="1.2" fill="#2196F3" />
+      <circle cx="5" cy="6" r="1.2" fill="#F44336" />
+      <circle cx="7" cy="4.5" r="1.2" fill="#FFEB3B" />
+      <circle cx="9.5" cy="4.5" r="1.2" fill="#4CAF50" />
+      <circle cx="11" cy="6.5" r="1.2" fill="#E91E63" />
+      <circle cx="10" cy="11" r="1.8" fill="#EFEBE9" stroke="#BCAAA4" strokeWidth="0.5" />
+    </svg>
+  );
+}
+
+/** Trophy — achievements button */
+export function TrophyIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} aria-hidden="true">
+      <path d="M4 2h8v5c0 2.2-1.8 4-4 4s-4-1.8-4-4V2z" fill="#FFD700" stroke="#B8860B" strokeWidth="0.6" />
+      <path d="M4 3.5H2.5C2 3.5 1.5 5 2.5 5.5L4 5.2" fill="none" stroke="#FFD700" strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M12 3.5h1.5c.5 0 1 1.5 0 2L12 5.2" fill="none" stroke="#FFD700" strokeWidth="1.2" strokeLinecap="round" />
+      <rect x="6.5" y="11" width="3" height="1.5" rx="0.3" fill="#B8860B" />
+      <rect x="5" y="12.5" width="6" height="1.5" rx="0.5" fill="#B8860B" />
+      <polygon points="8,3.5 8.6,5.2 10.3,5.2 9,6.2 9.5,7.8 8,6.8 6.5,7.8 7,6.2 5.7,5.2 7.4,5.2" fill="#FFF9C4" opacity="0.85" />
+    </svg>
+  );
+}
+
+/** Share / upload arrow */
+export function ShareIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} aria-hidden="true">
+      <circle cx="13" cy="3" r="2" fill="#60A5FA" stroke="#2563EB" strokeWidth="0.6" />
+      <circle cx="13" cy="13" r="2" fill="#60A5FA" stroke="#2563EB" strokeWidth="0.6" />
+      <circle cx="3" cy="8" r="2" fill="#60A5FA" stroke="#2563EB" strokeWidth="0.6" />
+      <line x1="5" y1="8" x2="11" y2="3.8" stroke="#2563EB" strokeWidth="1" strokeLinecap="round" />
+      <line x1="5" y1="8" x2="11" y2="12.2" stroke="#2563EB" strokeWidth="1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** Harvested Turnip — replaces the PNG image */
 export function TurnipReadyIcon({ className = 'w-12 h-12' }: IconProps) {
   return (

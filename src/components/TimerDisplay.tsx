@@ -9,6 +9,7 @@ interface TimerDisplayProps {
   totalSeconds: number;
   timerState: TimerState;
   growthStage: GrowthStage;
+  completedSessions: number;
 }
 
 /** Status messages per timer state. */
@@ -36,7 +37,10 @@ export default function TimerDisplay({
   totalSeconds,
   timerState,
   growthStage,
+  completedSessions,
 }: TimerDisplayProps) {
+  const sessionInCycle = (completedSessions % 4) + 1;
+  const showSessionCounter = timerState !== 'IDLE';
   const progress = totalSeconds > 0 ? 1 - remainingSeconds / totalSeconds : 0;
   const statusMessage = getStatusMessage(timerState, growthStage);
 
@@ -45,8 +49,17 @@ export default function TimerDisplay({
 
   return (
     <div className="flex flex-col items-center gap-3">
+      {/* Screen reader live region */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {statusMessage}. {formatTime(remainingSeconds)} remaining.
+      </div>
+
       {/* Circular progress ring + time display */}
-      <div className="relative w-44 h-44 md:w-52 md:h-52">
+      <div
+        role="timer"
+        aria-label={`${formatTime(remainingSeconds)} remaining — ${statusMessage}`}
+        className="relative w-44 h-44 md:w-52 md:h-52"
+      >
         {/* Background ring */}
         <svg className="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 120 120">
           <circle
@@ -100,9 +113,35 @@ export default function TimerDisplay({
         initial={{ opacity: 0, y: 5 }}
         animate={{ opacity: 0.8, y: 0 }}
         transition={{ duration: 0.3 }}
+        aria-hidden="true"
       >
         {statusMessage}
       </motion.p>
+
+      {/* Session counter */}
+      {showSessionCounter && (
+        <motion.div
+          className="flex gap-1.5 items-center"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+        >
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className={`w-2 h-2 rounded-full transition-colors duration-300 ${
+                n < sessionInCycle
+                  ? 'bg-yellow-400'
+                  : n === sessionInCycle
+                  ? 'bg-white'
+                  : 'bg-white/25'
+              }`}
+            />
+          ))}
+          <span className="font-pixel text-[9px] opacity-50 ml-1">
+            {sessionInCycle === 1 && completedSessions > 0 ? 'Long break next!' : `${sessionInCycle}/4`}
+          </span>
+        </motion.div>
+      )}
     </div>
   );
 }

@@ -14,13 +14,14 @@ interface ToolBarProps {
 
 interface ToolButtonProps {
   label: string;
+  ariaLabel: string;
   icon: React.ReactNode;
   onClick: () => void;
   disabled?: boolean;
   variant: 'start' | 'pause' | 'reset';
 }
 
-function ToolButton({ label, icon, onClick, disabled, variant }: ToolButtonProps) {
+function ToolButton({ label, ariaLabel, icon, onClick, disabled, variant }: ToolButtonProps) {
   const colorMap = {
     start: 'from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 shadow-emerald-900/30',
     pause: 'from-sky-600 to-sky-700 hover:from-sky-500 hover:to-sky-600 shadow-sky-900/30',
@@ -29,6 +30,7 @@ function ToolButton({ label, icon, onClick, disabled, variant }: ToolButtonProps
 
   return (
     <motion.button
+      aria-label={ariaLabel}
       onClick={onClick}
       disabled={disabled}
       className={`
@@ -65,6 +67,7 @@ export default function ToolBar({ timerState, onStart, onPause, onResume, onRese
       <ToolButton
         icon={<HoeIcon className="w-7 h-7" />}
         label={isPaused || isBreakPaused ? 'Resume' : 'Plant!'}
+        ariaLabel={isPaused || isBreakPaused ? 'Resume timer' : 'Start focus session'}
         variant="start"
         onClick={isPaused || isBreakPaused ? onResume : onStart}
         disabled={isFocusing || isBreaking || isHarvestReady}
@@ -74,6 +77,7 @@ export default function ToolBar({ timerState, onStart, onPause, onResume, onRese
       <ToolButton
         icon={<WateringCanIcon className="w-7 h-7" />}
         label="Pause"
+        ariaLabel="Pause timer"
         variant="pause"
         onClick={onPause}
         disabled={isIdle || isPaused || isHarvestReady || isBreakPaused}
@@ -83,6 +87,7 @@ export default function ToolBar({ timerState, onStart, onPause, onResume, onRese
       <ToolButton
         icon={<SickleIcon className="w-7 h-7" />}
         label="Reset"
+        ariaLabel="Reset timer"
         variant="reset"
         onClick={onReset}
         disabled={isIdle}

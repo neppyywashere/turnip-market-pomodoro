@@ -1,19 +1,26 @@
 'use client';
 
-import { useReducer, useEffect, useCallback, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { useReducer, useEffect, useCallback, useRef, useState } from 'react';
+import { motion, MotionConfig } from 'framer-motion';
 import FarmView from '@/components/FarmView';
 import TimerDisplay from '@/components/TimerDisplay';
 import ToolBar from '@/components/ToolBar';
-import { GearIcon, TreeIcon, CherryBlossomIcon, SunIcon, FallingLeafIcon, SnowflakeIcon, TurnipReadyIcon } from '@/components/PixelIcons';
+import { GearIcon, TreeIcon, CherryBlossomIcon, SunIcon, FallingLeafIcon, SnowflakeIcon, TurnipReadyIcon, ChartIcon, TrophyIcon, PaletteIcon, ShareIcon } from '@/components/PixelIcons';
 import HarvestModal from '@/components/HarvestModal';
 import StatsPanel from '@/components/StatsPanel';
 import SettingsPanel from '@/components/SettingsPanel';
-import { getGrowthStage, getElapsedPercent } from '@/lib/timer';
+import StatsDashboard from '@/components/StatsDashboard';
+import AchievementToast from '@/components/AchievementToast';
+import AchievementsGallery from '@/components/AchievementsGallery';
+import FarmCustomizationPanel from '@/components/FarmCustomizationPanel';
+import ShareCardModal from '@/components/ShareCardModal';
+import { checkNewAchievements } from '@/lib/achievements';
+import { getGrowthStage, getElapsedPercent, formatTime } from '@/lib/timer';
 import type { TimerState, GrowthStage } from '@/lib/timer';
-import { loadState, saveState, recordHarvest, getTodayHarvest } from '@/lib/storage';
+import { loadState, saveState, recordHarvest, getTodayHarvest, exportState, importStateFromJson } from '@/lib/storage';
 import type { PersistedState } from '@/lib/storage';
 import { getDailyMarketPrice, calculateGoldEarned } from '@/lib/market';
+import type { GoldBreakdown } from '@/lib/market';
 import { getCurrentSeason, getSeasonTheme } from '@/lib/seasons';
 import type { Season } from '@/lib/seasons';
 import { audioManager } from '@/lib/audio';
@@ -28,20 +35,26 @@ interface AppState {
   showHarvestModal: boolean;
   showSettings: boolean;
   lastGoldEarned: number;
+  lastGoldBreakdown: GoldBreakdown | null;
+  pausedDuringSession: boolean;
   persisted: PersistedState;
+  pendingAchievements: string[];
   isHydrated: boolean;
+  startTimestamp: number | null;
+  remainingAtStart: number;
 }
 
 type Action =
   | { type: 'HYDRATE'; persisted: PersistedState }
-  | { type: 'START_FOCUS' }
+  | { type: 'START_FOCUS'; nowMs: number }
   | { type: 'PAUSE' }
-  | { type: 'RESUME' }
+  | { type: 'RESUME'; nowMs: number }
   | { type: 'RESET' }
-  | { type: 'TICK' }
+  | { type: 'SYNC_TIMER'; nowMs: number }
   | { type: 'FOCUS_COMPLETE' }
-  | { type: 'HARVEST'; goldEarned: number }
-  | { type: 'START_BREAK' }
+  | { type: 'HARVEST'; breakdown: GoldBreakdown; wasNoPause: boolean; harvestHour: number }
+  | { type: 'DISMISS_ACHIEVEMENT' }
+  | { type: 'START_BREAK'; nowMs: number }
   | { type: 'BREAK_COMPLETE' }
   | { type: 'TOGGLE_SETTINGS' }
   | { type: 'UPDATE_FOCUS_MINUTES'; value: number }
@@ -49,7 +62,12 @@ type Action =
   | { type: 'UPDATE_LONG_BREAK'; value: number }
   | { type: 'TOGGLE_SOUND' }
   | { type: 'TOGGLE_BGM' }
-  | { type: 'SET_SEASON'; value: string | null };
+  | { type: 'SET_SEASON'; value: string | null }
+  | { type: 'BUY_BACKGROUND'; id: string; cost: number }
+  | { type: 'SET_BACKGROUND'; id: string }
+  | { type: 'BUY_DECORATION'; id: string; cost: number }
+  | { type: 'TOGGLE_DECORATION'; id: string }
+  | { type: 'IMPORT'; persisted: PersistedState };
 
 function getInitialState(): AppState {
   return {
@@ -60,8 +78,13 @@ function getInitialState(): AppState {
     showHarvestModal: false,
     showSettings: false,
     lastGoldEarned: 0,
+    lastGoldBreakdown: null,
+    pausedDuringSession: false,
     persisted: loadState(),
     isHydrated: false,
+    startTimestamp: null,
+    remainingAtStart: 25 * 60,
+    pendingAchievements: [],
   };
 }
 
@@ -85,6 +108,9 @@ function reducer(state: AppState, action: Action): AppState {
         remainingSeconds: total,
         totalSeconds: total,
         growthStage: 'seed',
+        startTimestamp: action.nowMs,
+        remainingAtStart: total,
+        pausedDuringSession: false,
       };
     }
     case 'PAUSE':
@@ -93,6 +119,8 @@ function reducer(state: AppState, action: Action): AppState {
         timerState: state.timerState === 'FOCUS' ? 'PAUSED'
           : state.timerState === 'BREAK' ? 'BREAK_PAUSED'
           : state.timerState,
+        startTimestamp: null,
+        pausedDuringSession: state.timerState === 'FOCUS' ? true : state.pausedDuringSession,
       };
     case 'RESUME':
       return {
@@ -100,6 +128,8 @@ function reducer(state: AppState, action: Action): AppState {
         timerState: state.timerState === 'PAUSED' ? 'FOCUS'
           : state.timerState === 'BREAK_PAUSED' ? 'BREAK'
           : state.timerState,
+        startTimestamp: action.nowMs,
+        remainingAtStart: state.remainingSeconds,
       };
     case 'RESET':
       return {
@@ -109,12 +139,16 @@ function reducer(state: AppState, action: Action): AppState {
         totalSeconds: state.persisted.focusMinutes * 60,
         growthStage: 'empty',
         showHarvestModal: false,
+        startTimestamp: null,
       };
-    case 'TICK': {
-      const remaining = Math.max(0, state.remainingSeconds - 1);
-      const elapsed = getElapsedPercent(remaining, state.totalSeconds);
-      const newStage = state.timerState === 'FOCUS' || state.timerState === 'PAUSED'
-        ? getGrowthStage(elapsed)
+    case 'SYNC_TIMER': {
+      if (state.startTimestamp === null) return state;
+      const elapsed = Math.floor((action.nowMs - state.startTimestamp) / 1000);
+      const remaining = Math.max(0, state.remainingAtStart - elapsed);
+      if (remaining === state.remainingSeconds) return state;
+      const elapsedPercent = getElapsedPercent(remaining, state.totalSeconds);
+      const newStage = state.timerState === 'FOCUS'
+        ? getGrowthStage(elapsedPercent)
         : state.growthStage;
       return {
         ...state,
@@ -129,15 +163,32 @@ function reducer(state: AppState, action: Action): AppState {
         remainingSeconds: 0,
         growthStage: 'ready',
       };
-    case 'HARVEST':
+    case 'HARVEST': {
+      const updatedPersisted = recordHarvest(state.persisted, action.breakdown.total, action.wasNoPause, action.harvestHour);
+      const newPersisted = {
+        ...updatedPersisted,
+        completedSessions: state.persisted.completedSessions + 1,
+      };
+      const currentUnlocked = state.persisted.unlockedAchievements ?? [];
+      const newlyUnlocked = checkNewAchievements(currentUnlocked, newPersisted);
+      const finalPersisted = newlyUnlocked.length > 0
+        ? { ...newPersisted, unlockedAchievements: [...currentUnlocked, ...newlyUnlocked] }
+        : newPersisted;
       return {
         ...state,
         showHarvestModal: true,
-        lastGoldEarned: action.goldEarned,
-        persisted: recordHarvest(state.persisted, action.goldEarned),
+        lastGoldEarned: action.breakdown.total,
+        lastGoldBreakdown: action.breakdown,
+        pausedDuringSession: false,
+        persisted: finalPersisted,
+        pendingAchievements: [...state.pendingAchievements, ...newlyUnlocked],
       };
+    }
+    case 'DISMISS_ACHIEVEMENT':
+      return { ...state, pendingAchievements: state.pendingAchievements.slice(1) };
     case 'START_BREAK': {
-      const breakTotal = state.persisted.shortBreakMinutes * 60;
+      const isLongBreak = state.persisted.completedSessions % 4 === 0;
+      const breakTotal = (isLongBreak ? state.persisted.longBreakMinutes : state.persisted.shortBreakMinutes) * 60;
       return {
         ...state,
         timerState: 'BREAK',
@@ -145,6 +196,8 @@ function reducer(state: AppState, action: Action): AppState {
         totalSeconds: breakTotal,
         showHarvestModal: false,
         growthStage: 'empty',
+        startTimestamp: action.nowMs,
+        remainingAtStart: breakTotal,
       };
     }
     case 'BREAK_COMPLETE':
@@ -178,8 +231,65 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, persisted: { ...state.persisted, bgmEnabled: !state.persisted.bgmEnabled } };
     case 'SET_SEASON':
       return { ...state, persisted: { ...state.persisted, seasonOverride: action.value } };
+    case 'BUY_BACKGROUND': {
+      const owned = state.persisted.ownedBackgrounds ?? ['default'];
+      return {
+        ...state,
+        persisted: {
+          ...state.persisted,
+          totalGold: state.persisted.totalGold - action.cost,
+          ownedBackgrounds: [...owned, action.id],
+          farmBackground: action.id,
+        },
+      };
+    }
+    case 'SET_BACKGROUND':
+      return { ...state, persisted: { ...state.persisted, farmBackground: action.id } };
+    case 'BUY_DECORATION': {
+      const ownedDec = state.persisted.ownedDecorations ?? [];
+      const activeDec = state.persisted.activeDecorations ?? [];
+      return {
+        ...state,
+        persisted: {
+          ...state.persisted,
+          totalGold: state.persisted.totalGold - action.cost,
+          ownedDecorations: [...ownedDec, action.id],
+          activeDecorations: [...activeDec, action.id],
+        },
+      };
+    }
+    case 'TOGGLE_DECORATION': {
+      const active = state.persisted.activeDecorations ?? [];
+      const newActive = active.includes(action.id)
+        ? active.filter((d) => d !== action.id)
+        : [...active, action.id];
+      return { ...state, persisted: { ...state.persisted, activeDecorations: newActive } };
+    }
+    case 'IMPORT': {
+      const p = action.persisted;
+      return {
+        ...state,
+        isHydrated: true,
+        timerState: 'IDLE',
+        remainingSeconds: p.focusMinutes * 60,
+        totalSeconds: p.focusMinutes * 60,
+        growthStage: 'empty',
+        startTimestamp: null,
+        showHarvestModal: false,
+        persisted: p,
+      };
+    }
     default:
       return state;
+  }
+}
+
+// ─── Notification Helper ──────────────────────────────────
+
+function sendNotification(title: string, body: string) {
+  if (typeof window === 'undefined') return;
+  if (Notification.permission === 'granted') {
+    new Notification(title, { body, icon: '/icon.svg' });
   }
 }
 
@@ -188,6 +298,11 @@ function reducer(state: AppState, action: Action): AppState {
 export default function Home() {
   const [state, dispatch] = useReducer(reducer, undefined, getInitialState);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [showStats, setShowStats] = useState(false);
+  const [showAchievements, setShowAchievements] = useState(false);
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [unseenAchievements, setUnseenAchievements] = useState(0);
 
   // Hydrate from localStorage on mount
   useEffect(() => {
@@ -201,6 +316,16 @@ export default function Home() {
       saveState(state.persisted);
     }
   }, [state.persisted, state.isHydrated]);
+
+  // Track unseen achievements — increment when new ones are added to the queue
+  const prevPendingLen = useRef(0);
+  useEffect(() => {
+    const cur = state.pendingAchievements.length;
+    if (cur > prevPendingLen.current) {
+      setUnseenAchievements(n => n + (cur - prevPendingLen.current));
+    }
+    prevPendingLen.current = cur;
+  }, [state.pendingAchievements]);
 
   // Update audio manager when settings change
   useEffect(() => {
@@ -216,12 +341,12 @@ export default function Home() {
     }
   }, [state.persisted.bgmEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Timer tick
+  // Timestamp-based timer — polls every 250ms for accuracy when tab is backgrounded
   useEffect(() => {
     if (state.timerState === 'FOCUS' || state.timerState === 'BREAK') {
       intervalRef.current = setInterval(() => {
-        dispatch({ type: 'TICK' });
-      }, 1000);
+        dispatch({ type: 'SYNC_TIMER', nowMs: Date.now() });
+      }, 250);
     } else {
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
@@ -233,16 +358,57 @@ export default function Home() {
     };
   }, [state.timerState]);
 
+  // Re-sync immediately when tab becomes visible again (catches drift from sleep/background)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        dispatch({ type: 'SYNC_TIMER', nowMs: Date.now() });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
+
   // Detect timer completion
   useEffect(() => {
     if (state.remainingSeconds <= 0 && state.timerState === 'FOCUS') {
       dispatch({ type: 'FOCUS_COMPLETE' });
       audioManager.playHarvestBell();
+      sendNotification('🌱 Harvest Ready!', 'Your turnip is ready to harvest. Go collect your gold!');
     } else if (state.remainingSeconds <= 0 && state.timerState === 'BREAK') {
       dispatch({ type: 'BREAK_COMPLETE' });
       audioManager.playClick();
+      sendNotification('⏰ Break Over!', 'Time to get back to work. Plant your next turnip!');
     }
   }, [state.remainingSeconds, state.timerState]);
+
+  // Update document.title with countdown so user can see timer from other tabs
+  useEffect(() => {
+    const { timerState, remainingSeconds } = state;
+    if (timerState === 'FOCUS' || timerState === 'PAUSED') {
+      document.title = `${formatTime(remainingSeconds)} — Turnip Market`;
+    } else if (timerState === 'BREAK' || timerState === 'BREAK_PAUSED') {
+      document.title = `${formatTime(remainingSeconds)} Break — Turnip Market`;
+    } else if (timerState === 'HARVEST_READY') {
+      document.title = '⏰ Harvest Ready! — Turnip Market';
+    } else {
+      document.title = 'Turnip Market';
+    }
+  }, [state.timerState, state.remainingSeconds]);
+
+  // Close any open modal on Escape
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showShare) { setShowShare(false); return; }
+      if (showStats) { setShowStats(false); return; }
+      if (showAchievements) { setShowAchievements(false); return; }
+      if (showCustomize) { setShowCustomize(false); return; }
+      if (state.showSettings) dispatch({ type: 'TOGGLE_SETTINGS' });
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [showShare, showStats, showAchievements, showCustomize, state.showSettings]);
 
   // Season & theme
   const activeSeason: Season = (state.persisted.seasonOverride as Season) || getCurrentSeason();
@@ -264,7 +430,10 @@ export default function Home() {
   // ─── Handlers ──────────────────────────────────────────
 
   const handleStart = useCallback(() => {
-    dispatch({ type: 'START_FOCUS' });
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      Notification.requestPermission();
+    }
+    dispatch({ type: 'START_FOCUS', nowMs: Date.now() });
     audioManager.playPlant();
     audioManager.playBgm();
   }, []);
@@ -276,7 +445,7 @@ export default function Home() {
   }, []);
 
   const handleResume = useCallback(() => {
-    dispatch({ type: 'RESUME' });
+    dispatch({ type: 'RESUME', nowMs: Date.now() });
     audioManager.playClick();
     audioManager.playBgm();
   }, []);
@@ -288,13 +457,19 @@ export default function Home() {
   }, []);
 
   const handleHarvest = useCallback(() => {
-    const gold = calculateGoldEarned(marketPrice.price);
-    dispatch({ type: 'HARVEST', goldEarned: gold });
+    const wasNoPause = !state.pausedDuringSession;
+    const harvestHour = new Date().getHours();
+    const breakdown = calculateGoldEarned(marketPrice.price, {
+      noPause: wasNoPause,
+      streak: state.persisted.currentStreak,
+      season: activeSeason,
+    });
+    dispatch({ type: 'HARVEST', breakdown, wasNoPause, harvestHour });
     audioManager.playGoldCollect();
-  }, [marketPrice.price]);
+  }, [marketPrice.price, state.pausedDuringSession, state.persisted.currentStreak, activeSeason]);
 
   const handleCloseHarvest = useCallback(() => {
-    dispatch({ type: 'START_BREAK' });
+    dispatch({ type: 'START_BREAK', nowMs: Date.now() });
   }, []);
 
   // Don't render until hydrated — use static background to avoid SSR mismatch
@@ -310,6 +485,7 @@ export default function Home() {
   }
 
   return (
+    <MotionConfig reducedMotion="user">
     <div
       className="min-h-screen lg:h-screen relative overflow-hidden transition-all duration-1000 flex flex-col"
       style={{ background: theme.bgGradient, color: theme.textColor }}
@@ -344,15 +520,59 @@ export default function Home() {
           Turnip Market
         </motion.h1>
 
-        <motion.button
-          onClick={() => dispatch({ type: 'TOGGLE_SETTINGS' })}
-          className="font-pixel text-xs px-3 py-1.5 rounded-lg bg-white/15
-            hover:bg-white/25 transition-colors border border-white/10"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-        >
-          <GearIcon className="w-5 h-5" />
-        </motion.button>
+        <div className="flex items-center gap-2">
+          <motion.button
+            onClick={() => { setShowAchievements(true); setUnseenAchievements(0); }}
+            className="font-pixel text-xs px-3 py-1.5 rounded-lg bg-white/15
+              hover:bg-white/25 transition-colors border border-white/10 relative"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+          >
+            <TrophyIcon className="w-5 h-5" />
+            {unseenAchievements > 0 && (
+              <span className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-amber-400 rounded-full font-pixel text-[5px] flex items-center justify-center text-stone-900">
+                {unseenAchievements}
+              </span>
+            )}
+          </motion.button>
+          <motion.button
+            onClick={() => setShowCustomize(true)}
+            className="font-pixel text-xs px-3 py-1.5 rounded-lg bg-white/15
+              hover:bg-white/25 transition-colors border border-white/10"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+          >
+            <PaletteIcon className="w-5 h-5" />
+          </motion.button>
+          <motion.button
+            onClick={() => setShowShare(true)}
+            aria-label="Share progress card"
+            className="font-pixel text-xs px-3 py-1.5 rounded-lg bg-white/15
+              hover:bg-white/25 transition-colors border border-white/10"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+          >
+            <ShareIcon className="w-5 h-5" />
+          </motion.button>
+          <motion.button
+            onClick={() => setShowStats(true)}
+            className="font-pixel text-xs px-3 py-1.5 rounded-lg bg-white/15
+              hover:bg-white/25 transition-colors border border-white/10"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+          >
+            <ChartIcon className="w-5 h-5" />
+          </motion.button>
+          <motion.button
+            onClick={() => dispatch({ type: 'TOGGLE_SETTINGS' })}
+            className="font-pixel text-xs px-3 py-1.5 rounded-lg bg-white/15
+              hover:bg-white/25 transition-colors border border-white/10"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+          >
+            <GearIcon className="w-5 h-5" />
+          </motion.button>
+        </div>
       </header>
 
       {/* Main content — desktop: two-column, mobile: single column */}
@@ -367,6 +587,7 @@ export default function Home() {
             totalSeconds={state.totalSeconds}
             timerState={state.timerState}
             growthStage={state.growthStage}
+            completedSessions={state.persisted.completedSessions}
           />
 
           {/* Farm view */}
@@ -375,6 +596,8 @@ export default function Home() {
             isHarvestReady={state.timerState === 'HARVEST_READY'}
             onHarvest={handleHarvest}
             groundColor={theme.groundColor}
+            farmBackground={state.persisted.farmBackground ?? 'default'}
+            activeDecorations={state.persisted.activeDecorations ?? []}
           />
 
           {/* Break visual */}
@@ -417,6 +640,7 @@ export default function Home() {
               marketPrice={marketPrice}
               season={theme.label}
               seasonEmoji={activeSeasonIcon}
+              currentStreak={state.persisted.currentStreak}
             />
           </div>
         </div>
@@ -428,11 +652,47 @@ export default function Home() {
         <span>Grow your productivity, one turnip at a time.</span>
       </footer>
 
+      {/* Achievement toast — shows one at a time */}
+      <AchievementToast
+        achievementId={state.pendingAchievements[0] ?? null}
+        onDismiss={() => dispatch({ type: 'DISMISS_ACHIEVEMENT' })}
+      />
+
       {/* Modals */}
+      <AchievementsGallery
+        isOpen={showAchievements}
+        onClose={() => setShowAchievements(false)}
+        unlockedIds={state.persisted.unlockedAchievements ?? []}
+      />
+
+      <FarmCustomizationPanel
+        isOpen={showCustomize}
+        onClose={() => setShowCustomize(false)}
+        persisted={state.persisted}
+        onBuyBackground={(id, cost) => dispatch({ type: 'BUY_BACKGROUND', id, cost })}
+        onSetBackground={(id) => dispatch({ type: 'SET_BACKGROUND', id })}
+        onBuyDecoration={(id, cost) => dispatch({ type: 'BUY_DECORATION', id, cost })}
+        onToggleDecoration={(id) => dispatch({ type: 'TOGGLE_DECORATION', id })}
+      />
+
+      <StatsDashboard
+        isOpen={showStats}
+        onClose={() => setShowStats(false)}
+        persisted={state.persisted}
+      />
+
+      <ShareCardModal
+        isOpen={showShare}
+        onClose={() => setShowShare(false)}
+        persisted={state.persisted}
+        season={activeSeason}
+      />
+
       <HarvestModal
         isOpen={state.showHarvestModal}
         goldEarned={state.lastGoldEarned}
         marketPrice={marketPrice.price}
+        breakdown={state.lastGoldBreakdown}
         onClose={handleCloseHarvest}
       />
 
@@ -451,7 +711,15 @@ export default function Home() {
         onToggleSound={() => dispatch({ type: 'TOGGLE_SOUND' })}
         onToggleBgm={() => dispatch({ type: 'TOGGLE_BGM' })}
         onSetSeason={(v) => dispatch({ type: 'SET_SEASON', value: v })}
+        onExport={exportState}
+        onImport={(json) => {
+          const imported = importStateFromJson(json);
+          if (!imported) return false;
+          dispatch({ type: 'IMPORT', persisted: imported });
+          return true;
+        }}
       />
     </div>
+    </MotionConfig>
   );
 }

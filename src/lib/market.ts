@@ -59,11 +59,39 @@ export function getDailyMarketPrice(dateKey?: string): MarketPrice {
   return { price, trend, label };
 }
 
+export interface GoldBreakdown {
+  base: number;
+  noPauseBonus: boolean;
+  streakDays: number;
+  seasonBonus: boolean;
+  total: number;
+}
+
 /**
- * Calculate gold earned from a single turnip harvest.
+ * Calculate gold earned from a single turnip harvest, with optional modifiers.
+ * - No-pause bonus: +20% if focus completed without pausing
+ * - Daily streak: +10% per consecutive day, capped at +50%
+ * - Summer bonus: +15% during summer season
  */
-export function calculateGoldEarned(marketPrice: number): number {
-  return marketPrice;
+export function calculateGoldEarned(
+  marketPrice: number,
+  modifiers?: { noPause: boolean; streak: number; season: string }
+): GoldBreakdown {
+  if (!modifiers) {
+    return { base: marketPrice, noPauseBonus: false, streakDays: 0, seasonBonus: false, total: marketPrice };
+  }
+  const safeStreak = Number.isFinite(modifiers.streak) ? modifiers.streak : 0;
+  const noPauseMultiplier  = modifiers.noPause ? 0.2 : 0;
+  const streakMultiplier   = Math.min(safeStreak * 0.1, 0.5);
+  const seasonMultiplier   = modifiers.season === 'summer' ? 0.15 : 0;
+  const total = Math.round(marketPrice * (1 + noPauseMultiplier + streakMultiplier + seasonMultiplier));
+  return {
+    base: marketPrice,
+    noPauseBonus: modifiers.noPause,
+    streakDays: modifiers.streak,
+    seasonBonus: modifiers.season === 'summer',
+    total,
+  };
 }
 
 /**
